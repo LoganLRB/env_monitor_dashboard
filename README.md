@@ -78,9 +78,46 @@ Resources created:
 
 ## Local Development
 
-**Prerequisites:** [env_monitor_streaming](https://github.com/LoganLRB/env_monitor_streaming) running via `docker compose up -d` (exposes Redis on `localhost:6379`). For zone history, [env_monitor_batch](https://github.com/LoganLRB/env_monitor_batch) running via `docker compose up -d` (exposes LocalStack S3 on `localhost:4566`). Zone history will return empty records if LocalStack has no Gold mart data yet.
+The dashboard depends on two upstream services. Start them in this order:
+
+### 1. Start env_monitor_api (required)
+
+The API is the source of all sensor data. Start it first.
 
 ```bash
+cd ../env_monitor_api
+source env_monitor_api/bin/activate
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --env-file .env --reload
+```
+
+Verify: `curl http://localhost:8000/health`
+
+### 2. Start env_monitor_streaming (required for live view)
+
+The streaming pipeline writes live sensor state to Redis and publishes on the `sensor.live` pub/sub channel. The dashboard live view and SSE endpoint depend on this Redis data.
+
+```bash
+cd ../env_monitor_streaming
+docker compose up --build -d
+```
+
+This starts Kafka, Redis (port 6379), and the streaming service. Verify data is flowing:
+
+```bash
+docker compose logs streaming -f
+# You should see: "Connected. Kafka: sensor.readings  Redis: sensor.live"
+```
+
+Spot-check that Redis is being written to:
+
+```bash
+docker exec env_monitor_streaming-redis-1 redis-cli keys "sensor:*"
+```
+
+### 3. Start the dashboard
+
+```bash
+cd ../env_monitor_dashboard
 cp .env.example .env
 python -m venv env_monitor_dashboard
 source env_monitor_dashboard/bin/activate     # Windows: env_monitor_dashboard\Scripts\activate
@@ -88,9 +125,43 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8001 --env-file .env --reload
 ```
 
-Interactive docs: http://localhost:8001/docs
+Open **http://localhost:8001** in a browser. The live dashboard shows zone cards (click any card to expand daily history) and a sensor table that updates in real time via SSE. A pulsing green dot in the top-right indicates the SSE connection is active. Interactive API docs are at http://localhost:8001/docs.
 
-### Verify endpoints
+### 4. Populate historical batch data (optional)
+
+The zone history panel pulls daily records from the Gold mart in S3. Without batch data the panel shows an empty state message. To populate it, run the batch pipeline.
+
+**Start env_monitor_batch:**
+
+```bash
+cd ../env_monitor_batch
+cp .env.example .env
+docker compose up --build -d
+```
+
+This starts Airflow (port 8080), Postgres, and LocalStack S3 (port 4566). Wait about 60 seconds for Airflow to initialize, then trigger DAG runs for the dates you want to see:
+
+```bash
+# Trigger for today
+docker compose exec airflow-scheduler \
+  airflow dags trigger sensor_batch_pipeline
+
+# Trigger for a specific past date
+docker compose exec airflow-scheduler \
+  airflow dags trigger sensor_batch_pipeline \
+  -e 2026-07-01T00:00:00+00:00
+```
+
+Or use the Airflow UI at http://localhost:8080 (admin / admin) to trigger runs and watch the task grid. Each run takes about 30-60 seconds locally.
+
+Verify the Gold mart was written before opening the history panel:
+
+```bash
+docker compose exec localstack \
+  awslocal s3 ls s3://env-monitor-local/sensor-data/gold/wildfire_risk/ --recursive
+```
+
+### Verify API endpoints
 
 ```bash
 # Current sensor state
@@ -101,6 +172,9 @@ curl http://localhost:8001/v1/zones | python3 -m json.tool
 
 # 15-min rolling history for a single sensor
 curl http://localhost:8001/v1/sensors/SNS-001/history | python3 -m json.tool
+
+# Zone daily history from Gold mart (empty daily_records until batch has run)
+curl http://localhost:8001/v1/zones/zone-a/history | python3 -m json.tool
 
 # SSE live stream (Ctrl-C to stop)
 curl -N http://localhost:8001/v1/sensors/stream
