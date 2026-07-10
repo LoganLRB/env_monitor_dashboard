@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     environment: str = "local"
     redis_url: str = "redis://localhost:6379"
 
-    # S3 — points at env_monitor_batch Gold mart data
+    # S3: points at env_monitor_batch Gold mart data
     s3_bucket: str = "env-monitor-data-lake"
     s3_prefix: str = "sensor-data"
     localstack_endpoint: str = "http://localhost:4566"

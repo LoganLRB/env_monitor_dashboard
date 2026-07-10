@@ -8,11 +8,11 @@
 
 ## Endpoints Affected
 
-- [ ] `GET /v1/sensors` — current sensor state
-- [ ] `GET /v1/sensors/stream` — live SSE feed
+- [ ] `GET /v1/sensors` (current sensor state)
+- [ ] `GET /v1/sensors/stream` (live SSE feed)
 - [ ] `GET /v1/sensors/{id}` / `/{id}/history`
-- [ ] `GET /v1/zones` — zone summaries
-- [ ] `GET /v1/zones/{id}/history` — Gold mart historical data
+- [ ] `GET /v1/zones` (zone summaries)
+- [ ] `GET /v1/zones/{id}/history` (Gold mart historical data)
 - [ ] Infrastructure (Terraform)
 - [ ] CI/CD (GitHub Actions)
 
