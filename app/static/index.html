@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Environmental Monitor</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:           #0c1015;
+  --surface:      #141920;
+  --surface-hi:   #1c2533;
+  --border:       #2a3747;
+  --text:         #c8d8e8;
+  --muted:        #6a8399;
+  --accent:       #4e9fd4;
+  --low:          #2ea87e;
+  --moderate:     #c8922a;
+  --high:         #d95f3b;
+  --critical:     #c73a3a;
+  --low-dim:      rgba(46,168,126,.13);
+  --moderate-dim: rgba(200,146,42,.13);
+  --high-dim:     rgba(217,95,59,.13);
+  --critical-dim: rgba(199,58,58,.16);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  min-height: 100vh;
+}
+
+/* ── Topbar ── */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  height: 52px;
+}
+
+.topbar-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--text);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.last-updated {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: color .4s;
+}
+
+.live.connected { color: var(--low); }
+
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live.connected .live-dot { animation: blink 2.4s ease-in-out infinite; }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: .3; }
+}
+
+/* ── Page ── */
+.page {
+  padding: 28px 24px 64px;
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+/* ── Zone cards ── */
+.zone-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.zone-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+  user-select: none;
+}
+
+.zone-card:hover  { border-color: var(--muted); }
+.zone-card.active { border-color: var(--accent); background: var(--surface-hi); }
+
+.zone-name {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.zone-card.active .zone-name { color: var(--accent); }
+
+.zone-risk {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1;
+  color: var(--low);
+  transition: color .4s;
+}
+
+.zone-risk.MODERATE { color: var(--moderate); }
+.zone-risk.HIGH     { color: var(--high); }
+.zone-risk.CRITICAL { color: var(--critical); }
+
+.zone-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.stat-label {
+  font-size: 10px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.stat-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.zone-hint {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: .03em;
+}
+
+/* ── Zone history panel ── */
+.history-panel {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  overflow: hidden;
+  display: none;
+}
+
+.history-panel.visible { display: block; }
+
+.history-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.history-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.history-subtitle {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.history-close {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 18px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0 0 0 16px;
+}
+
+.history-close:hover { color: var(--text); }
+
+.history-body { padding: 0; }
+
+.history-empty {
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.history-empty strong { color: var(--text); display: block; margin-bottom: 4px; }
+
+.history-loading {
+  padding: 28px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+/* ── Shared table styles ── */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.history-panel .table-wrap {
+  border: none;
+  border-radius: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+thead th {
+  background: var(--surface);
+  padding: 10px 16px;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+tbody tr {
+  border-bottom: 1px solid var(--border);
+  transition: background .12s;
+}
+
+tbody tr:last-child { border-bottom: none; }
+tbody tr:hover { background: var(--surface-hi); }
+
+tbody td {
+  padding: 11px 16px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* left stripe via inset shadow on first cell */
+tbody td:first-child { padding-left: 13px; }
+
+tr.s-LOW      td:first-child { box-shadow: inset 3px 0 0 var(--low); }
+tr.s-MODERATE td:first-child { box-shadow: inset 3px 0 0 var(--moderate); }
+tr.s-HIGH     td:first-child { box-shadow: inset 3px 0 0 var(--high); }
+tr.s-CRITICAL td:first-child { box-shadow: inset 3px 0 0 var(--critical); }
+
+.cell-id   { font-family: "SF Mono", "Menlo", "Consolas", monospace; font-size: 12px; font-weight: 600; }
+.cell-zone { color: var(--muted); font-size: 12px; }
+.cell-time { color: var(--muted); font-size: 11px; }
+
+.pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .05em;
+}
+
+.pill.LOW      { background: var(--low-dim);      color: var(--low); }
+.pill.MODERATE { background: var(--moderate-dim); color: var(--moderate); }
+.pill.HIGH     { background: var(--high-dim);     color: var(--high); }
+.pill.CRITICAL { background: var(--critical-dim); color: var(--critical); }
+
+.alert-count { font-variant-numeric: tabular-nums; }
+.alert-nonzero { color: var(--moderate); font-weight: 600; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rowflash {
+    from { background: rgba(78,159,212,.12); }
+    to   { background: transparent; }
+  }
+  tr.flash { animation: rowflash .65s ease-out; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="topbar-title">Smart City Environmental Monitor</span>
+  <div class="topbar-right">
+    <span class="last-updated" id="last-updated"></span>
+    <div class="live" id="live">
+      <div class="live-dot"></div>
+      <span id="live-label">Connecting</span>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+  <section>
+    <div class="eyebrow">Zones — click to view batch history</div>
+    <div class="zone-grid" id="zone-grid"></div>
+  </section>
+
+  <div class="history-panel" id="history-panel">
+    <div class="history-header">
+      <div>
+        <div class="history-title" id="history-title">Zone History</div>
+        <div class="history-subtitle">Last 30 days from batch pipeline</div>
+      </div>
+      <button class="history-close" id="history-close" aria-label="Close">&#x2715;</button>
+    </div>
+    <div class="history-body" id="history-body"></div>
+  </div>
+
+  <section>
+    <div class="eyebrow">Sensors</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Sensor</th>
+            <th>Zone</th>
+            <th>Risk</th>
+            <th>Temp °F</th>
+            <th>Humidity %</th>
+            <th>Wind mph</th>
+            <th>PM2.5 μg/m³</th>
+            <th>Battery %</th>
+            <th>Updated</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+const RISK = { LOW: 0, MODERATE: 1, HIGH: 2, CRITICAL: 3 };
+const ZONE_ORDER = ['zone-a', 'zone-b', 'zone-c', 'zone-d'];
+const state = {};
+let activeZone = null;
+
+const n = (v, d = 1) => Number(v).toFixed(d);
+const ts = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const avg = (arr, k) => arr.reduce((s, r) => s + r[k], 0) / arr.length;
+
+function computeZones() {
+  const z = {};
+  for (const r of Object.values(state)) {
+    if (!z[r.zone_id]) z[r.zone_id] = { id: r.zone_id, name: r.zone_name, rs: [] };
+    z[r.zone_id].rs.push(r);
+  }
+  for (const zone of Object.values(z)) {
+    const rs = zone.rs;
+    zone.maxRisk  = rs.reduce((m, r) => RISK[r.wildfire_risk] > RISK[m] ? r.wildfire_risk : m, 'LOW');
+    zone.avgTemp  = avg(rs, 'temperature_f');
+    zone.avgHumid = avg(rs, 'humidity_pct');
+    zone.avgWind  = avg(rs, 'wind_speed_mph');
+  }
+  return z;
+}
+
+function renderZones() {
+  const z = computeZones();
+  document.getElementById('zone-grid').innerHTML = ZONE_ORDER.map(id => {
+    const zone = z[id];
+    const active = id === activeZone ? ' active' : '';
+    if (!zone) return `<div class="zone-card${active}" data-zone="${id}"><div class="zone-name">${id}</div><div class="zone-risk">--</div></div>`;
+    return `<div class="zone-card${active}" data-zone="${id}">
+      <div class="zone-name">${zone.name}</div>
+      <div class="zone-risk ${zone.maxRisk}">${zone.maxRisk}</div>
+      <div class="zone-stats">
+        <div><div class="stat-label">Avg Temp</div><div class="stat-value">${n(zone.avgTemp)}°</div></div>
+        <div><div class="stat-label">Humidity</div><div class="stat-value">${n(zone.avgHumid)}%</div></div>
+        <div><div class="stat-label">Avg Wind</div><div class="stat-value">${n(zone.avgWind)} mph</div></div>
+        <div><div class="stat-label">Sensors</div><div class="stat-value">${zone.rs.length}</div></div>
+      </div>
+      <div class="zone-hint">${active ? 'Showing history below' : 'Click for batch history'}</div>
+    </div>`;
+  }).join('');
+
+  document.querySelectorAll('.zone-card').forEach(card => {
+    card.addEventListener('click', () => selectZone(card.dataset.zone));
+  });
+}
+
+async function selectZone(zoneId) {
+  const panel = document.getElementById('history-panel');
+  const body  = document.getElementById('history-body');
+  const title = document.getElementById('history-title');
+  const z = computeZones();
+
+  if (activeZone === zoneId) {
+    activeZone = null;
+    panel.classList.remove('visible');
+    renderZones();
+    return;
+  }
+
+  activeZone = zoneId;
+  renderZones();
+
+  const zoneName = z[zoneId] ? z[zoneId].name : zoneId;
+  title.textContent = zoneName + ' — 30-Day History';
+  body.innerHTML = '<div class="history-loading">Loading...</div>';
+  panel.classList.add('visible');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  try {
+    const data = await fetch(`/v1/zones/${zoneId}/history`).then(r => r.json());
+    const records = data.daily_records || [];
+
+    if (records.length === 0) {
+      body.innerHTML = `
+        <div class="history-empty">
+          <strong>No batch data yet</strong>
+          The batch pipeline hasn't run for this zone. Trigger the Airflow DAG
+          (<code>sensor_batch_pipeline</code>) to populate the Gold mart.
+        </div>`;
+      return;
+    }
+
+    const rows = [...records].reverse().map(r => {
+      const alertClass = r.alert_count > 0 ? ' alert-nonzero' : '';
+      return `<tr>
+        <td>${r.date}</td>
+        <td>${r.reading_count}</td>
+        <td>${n(r.avg_temp_f)}°</td>
+        <td>${n(r.max_temp_f)}°</td>
+        <td>${n(r.avg_humidity_pct)}%</td>
+        <td>${n(r.min_humidity_pct)}%</td>
+        <td>${n(r.avg_wind_mph)}</td>
+        <td>${n(r.max_wind_mph)}</td>
+        <td>${n(r.avg_pm25)}</td>
+        <td class="alert-count${alertClass}">${r.alert_count}</td>
+        <td>${n(r.alert_pct)}%</td>
+      </tr>`;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Readings</th>
+              <th>Avg Temp</th>
+              <th>Max Temp</th>
+              <th>Avg Humidity</th>
+              <th>Min Humidity</th>
+              <th>Avg Wind</th>
+              <th>Max Wind</th>
+              <th>Avg PM2.5</th>
+              <th>Alerts</th>
+              <th>Alert %</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  } catch(e) {
+    body.innerHTML = '<div class="history-empty"><strong>Failed to load history</strong>Check that the dashboard API is reachable.</div>';
+  }
+}
+
+document.getElementById('history-close').addEventListener('click', () => {
+  activeZone = null;
+  document.getElementById('history-panel').classList.remove('visible');
+  renderZones();
+});
+
+function renderRow(r, flash) {
+  const tbody = document.getElementById('tbody');
+  let row = document.getElementById('r' + r.sensor_id);
+  if (!row) { row = document.createElement('tr'); row.id = 'r' + r.sensor_id; tbody.appendChild(row); }
+  row.className = 's-' + r.wildfire_risk;
+  row.innerHTML = `
+    <td class="cell-id">${r.sensor_id}</td>
+    <td class="cell-zone">${r.zone_name}</td>
+    <td><span class="pill ${r.wildfire_risk}">${r.wildfire_risk}</span></td>
+    <td>${n(r.temperature_f)}</td>
+    <td>${n(r.humidity_pct)}</td>
+    <td>${n(r.wind_speed_mph)}</td>
+    <td>${n(r.pm25_ugm3)}</td>
+    <td>${n(r.battery_pct)}</td>
+    <td class="cell-time">${ts(r.timestamp)}</td>`;
+  if (flash) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); }
+}
+
+function sortRows() {
+  const tbody = document.getElementById('tbody');
+  [...tbody.rows]
+    .sort((a, b) => {
+      const ra = state[a.id.slice(1)], rb = state[b.id.slice(1)];
+      if (!ra || !rb) return 0;
+      const d = RISK[rb.wildfire_risk] - RISK[ra.wildfire_risk];
+      return d !== 0 ? d : ra.sensor_id.localeCompare(rb.sensor_id);
+    })
+    .forEach(r => tbody.appendChild(r));
+}
+
+function onReading(r) {
+  const isUpdate = !!state[r.sensor_id];
+  state[r.sensor_id] = r;
+  renderRow(r, isUpdate);
+  renderZones();
+  document.getElementById('last-updated').textContent = 'Updated ' + ts(r.timestamp);
+}
+
+function connectSSE() {
+  const live = document.getElementById('live');
+  const label = document.getElementById('live-label');
+  const es = new EventSource('/v1/sensors/stream');
+  es.addEventListener('sensor_reading', e => { onReading(JSON.parse(e.data)); sortRows(); });
+  es.onopen  = () => { live.className = 'live connected'; label.textContent = 'Live'; };
+  es.onerror = () => { live.className = 'live'; label.textContent = 'Reconnecting'; es.close(); setTimeout(connectSSE, 3000); };
+}
+
+(async () => {
+  try {
+    const data = await fetch('/v1/sensors').then(r => r.json());
+    data.forEach(r => { state[r.sensor_id] = r; renderRow(r, false); });
+    renderZones();
+    sortRows();
+    if (data[0]) document.getElementById('last-updated').textContent = 'Updated ' + ts(data[0].timestamp);
+  } catch(e) {
+    document.getElementById('last-updated').textContent = 'Could not reach API';
+  }
+  connectSSE();
+})();
+</script>
+</body>
+</html>
